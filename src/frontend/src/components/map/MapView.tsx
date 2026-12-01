@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import maplibregl from "maplibre-gl";
+import maplibregl, { type FilterSpecification } from "maplibre-gl";
 import { useMapStore } from "../../stores/mapStore";
 import { useUiStore } from "../../stores/uiStore";
 import { fetchClusters, fetchBoundaries } from "../../api/mapApi";
@@ -571,7 +571,7 @@ export function MapView() {
     }
 
     if (map.getLayer("pv-markers")) {
-      map.setFilter("pv-markers", conditions);
+      map.setFilter("pv-markers", conditions as FilterSpecification);
     }
   }, [mapReady, filters]);
 
@@ -607,14 +607,14 @@ export function MapView() {
     if (!map || !mapReady) return;
 
     if (plantTypeFilter.size === 0) {
-      const baseFilter = ["!=", ["get", "plant_source"], "solar"];
+      const baseFilter: FilterSpecification = ["!=", ["get", "plant_source"], "solar"];
       map.setFilter("powerplant-circles", baseFilter);
       map.setFilter("powerplant-layer", baseFilter);
       map.setFilter("powerplant-labels", ["all",
         baseFilter, ["has", "name"], ["!=", ["get", "name"], ""]]);
     } else {
       const types = [...plantTypeFilter];
-      const typeFilter = ["in", ["get", "plant_source"], ["literal", types]];
+      const typeFilter: FilterSpecification = ["in", ["get", "plant_source"], ["literal", types]];
       map.setFilter("powerplant-circles", typeFilter);
       map.setFilter("powerplant-layer", typeFilter);
       map.setFilter("powerplant-labels", ["all",

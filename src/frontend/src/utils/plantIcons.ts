@@ -247,6 +247,6 @@ export function registerPlantIcons(map: MaplibreMap) {
     const name = `plant-icon-${src}`;
     if (map.hasImage(name)) continue;
     const canvas = generatePlantIcon(src, 48);
-    map.addImage(name, canvas, { pixelRatio: dpr });
+    map.addImage(name, canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: dpr });
   }
 }

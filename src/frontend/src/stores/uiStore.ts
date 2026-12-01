@@ -26,7 +26,7 @@ interface Layers {
   evCharger: boolean;
 }
 
-interface UiState {
+export interface UiState {
   panelMode: "search" | "detail" | "dashboard";
   dbError: boolean;
   layers: Layers;

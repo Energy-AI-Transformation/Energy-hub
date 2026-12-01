@@ -1,7 +1,7 @@
-import { useUiStore } from "../../stores/uiStore";
+import { useUiStore, type UiState } from "../../stores/uiStore";
 
-type LayerKey = keyof ReturnType<typeof useUiStore>["layers"];
-type RoadTypeKey = keyof ReturnType<typeof useUiStore>["roadTypes"];
+type LayerKey = keyof UiState["layers"];
+type RoadTypeKey = keyof UiState["roadTypes"];
 
 const LAYER_ITEMS: { key: LayerKey; label: string; color: string }[] = [
   { key: "pvActive", label: "가동", color: "bg-accent-green" },

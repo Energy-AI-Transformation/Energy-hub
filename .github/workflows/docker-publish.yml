@@ -1,0 +1,45 @@
+# main push → 이미지 3종 빌드 → GHCR push. 서버는 `docker compose pull && docker compose up -d`.
+name: docker-publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# GHCR 경로는 소문자만 허용 → org 이름(Energy-AI-Transformation)을 소문자로 고정
+env:
+  IMAGE_PREFIX: ghcr.io/energy-ai-transformation/energy-hub
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: backend
+            context: src/backend
+          - name: frontend
+            context: src/frontend
+          - name: etl
+            context: etl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-${{ matrix.name }}:latest
+            ${{ env.IMAGE_PREFIX }}-${{ matrix.name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

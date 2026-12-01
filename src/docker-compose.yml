@@ -24,9 +24,13 @@ services:
       - external-pvdata
 
   # ── ETL 초기 데이터 적재 (one-shot) ─────────────────────
+  # 주의: 테이블 TRUNCATE 후 재적재. 배포(up -d)마다 돌지 않도록 profile 로 분리.
+  #   수동 실행: docker compose --profile etl run --rm etl
   etl:
+    profiles: ["etl"]
+    image: ghcr.io/energy-ai-transformation/energy-hub-etl:latest
     build:
-      context: ./backend
+      context: ../etl
     container_name: energy-hub-etl
     depends_on:
       energy-hub-db:
@@ -44,13 +48,11 @@ services:
       DEMAND_DB_USER: ${DEMAND_DB_USER:-demand}
       DEMAND_DB_PASSWORD: ${DEMAND_DB_PASSWORD:-demand}
     volumes:
-      - ../etl:/etl:ro
       - ../source_code/src/data/processed:/data/processed:ro
       - ../source_code/src/data/openinframap/by_sido:/data/openinframap/by_sido:ro
       - ../source_code/src/data/boundaries:/data/boundaries:ro
       - ../source_code/src/data/recloud:/data/recloud:ro
       - ../source_code/src/data/landcover:/data/landcover:ro
-    command: ["python", "/etl/load_all.py"]
     restart: "no"
     networks:
       - energy-hub-net
@@ -92,13 +94,12 @@ services:
 
   # ── FastAPI 백엔드 ──────────────────────────────────────
   backend:
+    image: ghcr.io/energy-ai-transformation/energy-hub-backend:latest
     build:
       context: ./backend
     container_name: energy-hub-backend
     restart: unless-stopped
     depends_on:
-      etl:
-        condition: service_completed_successfully
       redis:
         condition: service_healthy
     environment:
@@ -109,40 +110,21 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./backend/app:/app/app
       - ../source_code/src/data/boundaries:/data/boundaries:ro
       # 기상청 단기예보 NAS (read-only) — 데이터센터 /api/v1/data/weather/*
       - ${WEATHER_NAS_HOST_PATH:-/mnt/nvme/weather-data-download-center/nas-weather-data}:/nas-weather-data:ro
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     networks:
       - energy-hub-net
 
-  # ── React Frontend (Vite dev server) ───────────────────
-  frontend:
+  # ── Nginx 리버스 프록시 + 프론트 정적 파일 ─────────────
+  nginx:
+    image: ghcr.io/energy-ai-transformation/energy-hub-frontend:latest
     build:
       context: ./frontend
-    container_name: energy-hub-frontend
-    restart: unless-stopped
-    environment:
-      VITE_API_TARGET: http://energy-hub-backend:8000
-      VITE_MAPTILER_KEY: ${VITE_MAPTILER_KEY:-QDyL8SVpZi4TNH5AykBi}
-    ports:
-      - "5173:5173"
-    volumes:
-      - ./frontend/src:/app/src
-      - ./frontend/index.html:/app/index.html
-    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
-    networks:
-      - energy-hub-net
-
-  # ── Nginx 리버스 프록시 ─────────────────────────────────
-  nginx:
-    image: nginx:1.25-alpine
     container_name: energy-hub-nginx
     restart: unless-stopped
     depends_on:
       - backend
-      - frontend
       - martin
     ports:
       - "8088:80"
