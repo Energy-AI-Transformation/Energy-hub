@@ -1,3 +1,6 @@
+# 프로젝트명 고정 — 폴더를 옮겨도(/opt/energy-hub 등) 기존 컨테이너·네트워크(src_*)와 짝이 유지된다.
+name: src
+
 services:
   # ── PostgreSQL 16 + PostGIS 3.4 ─────────────────────────
   energy-hub-db:
