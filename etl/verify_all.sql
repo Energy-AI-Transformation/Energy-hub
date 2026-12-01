@@ -13,6 +13,7 @@ FROM pv_facility;
 SELECT 'substation' AS table_name, COUNT(*) AS total FROM substation;
 SELECT 'power_line' AS table_name, COUNT(*) AS total FROM power_line;
 SELECT 'rps_utilization' AS table_name, COUNT(*) AS total FROM rps_utilization;
+SELECT 'recloud_license_status' AS table_name, COUNT(*) AS total FROM recloud_license_status;
 SELECT 'admin_boundary' AS table_name, COUNT(*) AS total FROM admin_boundary;
 SELECT 'weather_station' AS table_name, COUNT(*) AS total FROM weather_station;
 

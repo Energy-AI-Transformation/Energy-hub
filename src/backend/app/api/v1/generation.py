@@ -6,7 +6,7 @@
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -33,23 +33,14 @@ async def get_generation_plants(
     try:
         await db.execute(text("SET LOCAL statement_timeout = '5000'"))
 
-        # nambu_plants (coordinates only — LATERAL JOIN over FDW is too slow)
-        nambu_stmt = text("""
-            SELECT id, plant_name, address, capacity, install_angle,
-                   latitude AS lat, longitude AS lng
-            FROM nambu_plants
-            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+        # 신규 코어 plants 마스터에서 태양광(남부+남동) 조회 (구 nambu_plants/namdong_plants 대체)
+        solar_stmt = text("""
+            SELECT plant_id AS id, plant_name, operator AS source,
+                   address, capacity_mw, lat, lon
+            FROM plants
+            WHERE fuel_type = 'solar' AND lat IS NOT NULL AND lon IS NOT NULL
         """)
-        nambu_rows = (await db.execute(nambu_stmt)).fetchall()
-
-        # namdong_plants
-        namdong_stmt = text("""
-            SELECT id, plant_name, base_name,
-                   latitude AS lat, longitude AS lng
-            FROM namdong_plants
-            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
-        """)
-        namdong_rows = (await db.execute(namdong_stmt)).fetchall()
+        solar_rows = (await db.execute(solar_stmt)).fetchall()
     except Exception:
         logger.warning("FDW generation plants query failed")
         await db.rollback()
@@ -57,29 +48,16 @@ async def get_generation_plants(
 
     features: list[dict] = []
 
-    for r in nambu_rows:
+    for r in solar_rows:
         features.append({
             "type": "Feature",
-            "geometry": {"type": "Point", "coordinates": [float(r.lng), float(r.lat)]},
+            "geometry": {"type": "Point", "coordinates": [float(r.lon), float(r.lat)]},
             "properties": {
                 "id": r.id,
                 "plant_name": r.plant_name,
-                "source": "nambu",
+                "source": r.source,
                 "address": r.address,
-                "capacity": r.capacity,
-            },
-        })
-
-    for r in namdong_rows:
-        features.append({
-            "type": "Feature",
-            "geometry": {"type": "Point", "coordinates": [float(r.lng), float(r.lat)]},
-            "properties": {
-                "id": r.id,
-                "plant_name": r.plant_name,
-                "source": "namdong",
-                "address": None,
-                "capacity": None,
+                "capacity": r.capacity_mw,
             },
         })
 
@@ -131,59 +109,50 @@ async def get_generation_timeseries(
             since = datetime.strptime(start, "%Y-%m-%d")
             until = datetime.strptime(end, "%Y-%m-%d") + timedelta(days=1)
         else:
-            since = datetime.now(timezone.utc) - timedelta(hours=hours)
+            since = datetime.now() - timedelta(hours=hours)
             until = None
 
-        until_clause = "AND datetime < :until" if until else ""
+        until_clause = "AND timestamp < :until" if until else ""
 
-        if source == "nambu":
+        # source -> 신규 코어(v_generation_hourly) operator/fuel 필터
+        SOURCE_FILTER = {
+            "nambu": "operator = 'nambu'",
+            "namdong": "operator = 'namdong' AND fuel_type = 'solar'",
+            "wind_namdong": "operator = 'namdong' AND fuel_type = 'wind'",
+            "wind_seobu": "operator = 'seobu'",
+            "wind_hangyoung": "operator = 'hangyoung'",
+        }
+        flt = SOURCE_FILTER[source]
+
+        # 태양광(nambu/namdong)은 접미사 제거 후 LIKE, 풍력은 plant_name 그대로
+        if source in ("nambu", "namdong"):
             short_name = plant_name
             for suffix in ("태양광발전소", "태양광", "발전소", "발전"):
                 if short_name.endswith(suffix) and len(short_name) > len(suffix):
                     short_name = short_name[: -len(suffix)]
                     break
             like_pattern = f"%{short_name}%"
-            stmt = text(f"""
-                SELECT datetime AS ts, SUM(generation) AS generation,
-                       MAX(daily_total) AS daily_total,
-                       MAX(daily_avg) AS daily_avg
-                FROM nambu_generation
-                WHERE plant_name LIKE :pattern
-                  AND datetime >= :since {until_clause}
-                GROUP BY datetime
-                ORDER BY datetime
-            """)
-            params: dict = {"pattern": like_pattern, "since": since}
-        elif source.startswith("wind_"):
-            # 풍력 테이블: wind_hangyoung, wind_namdong, wind_seobu
-            ts_col = "timestamp"
-            until_wind = f"AND {ts_col} < :until" if until else ""
-            like_pattern = f"%{plant_name}%"
-            stmt = text(f"""
-                SELECT {ts_col} AS ts, SUM(generation) AS generation
-                FROM {source}
-                WHERE plant_name LIKE :pattern
-                  AND {ts_col} >= :since {until_wind}
-                GROUP BY {ts_col}
-                ORDER BY {ts_col}
-            """)
-            params = {"pattern": like_pattern, "since": since}
         else:
-            short_name = plant_name
-            for suffix in ("태양광발전소", "태양광", "발전소", "발전"):
-                if short_name.endswith(suffix) and len(short_name) > len(suffix):
-                    short_name = short_name[: -len(suffix)]
-                    break
-            like_pattern = f"%{short_name}%"
+            like_pattern = f"%{plant_name}%"
+
+        inner = f"""
+            SELECT timestamp AS ts, SUM(gen_kwh) AS generation
+            FROM v_generation_hourly
+            WHERE {flt} AND plant_name LIKE :pattern
+              AND timestamp >= :since {until_clause}
+            GROUP BY timestamp
+        """
+        if source == "nambu":
+            # daily_total: 구 nambu_generation 의 일별 합계 컬럼을 윈도우로 재현
             stmt = text(f"""
-                SELECT datetime AS ts, SUM(generation) AS generation
-                FROM namdong_generation
-                WHERE plant_name LIKE :pattern
-                  AND datetime >= :since {until_clause}
-                GROUP BY datetime
-                ORDER BY datetime
+                SELECT ts, generation,
+                       SUM(generation) OVER (PARTITION BY date_trunc('day', ts)) AS daily_total
+                FROM ({inner}) s
+                ORDER BY ts
             """)
-            params = {"pattern": like_pattern, "since": since}
+        else:
+            stmt = text(f"SELECT ts, generation FROM ({inner}) s ORDER BY ts")
+        params: dict = {"pattern": like_pattern, "since": since}
 
         if until:
             params["until"] = until
@@ -229,28 +198,35 @@ async def get_generation_summary(
     try:
         await db.execute(text("SET LOCAL statement_timeout = '5000'"))
 
-        # nambu
-        r = await db.execute(text("SELECT COUNT(*) AS cnt FROM nambu_plants"))
+        # nambu (신규 코어 plants/v_generation_hourly)
+        r = await db.execute(text(
+            "SELECT COUNT(*) AS cnt FROM plants WHERE operator = 'nambu' AND fuel_type = 'solar'"
+        ))
         result["nambu_plant_count"] = r.fetchone().cnt
 
         r = await db.execute(text("""
-            SELECT SUM(generation) / 1000.0 AS total_mw, MAX(datetime) AS latest_ts
-            FROM nambu_generation
-            WHERE datetime = (SELECT MAX(datetime) FROM nambu_generation)
+            SELECT SUM(gen_kwh) / 1000.0 AS total_mw, MAX(timestamp) AS latest_ts
+            FROM v_generation_hourly
+            WHERE operator = 'nambu'
+              AND timestamp = (SELECT MAX(timestamp) FROM v_generation_hourly WHERE operator = 'nambu')
         """))
         row = r.fetchone()
         if row and row.total_mw is not None:
             result["nambu_latest_total_mw"] = round(float(row.total_mw), 2)
             result["nambu_latest_ts"] = str(row.latest_ts)
 
-        # namdong
-        r = await db.execute(text("SELECT COUNT(*) AS cnt FROM namdong_plants"))
+        # namdong (태양광)
+        r = await db.execute(text(
+            "SELECT COUNT(*) AS cnt FROM plants WHERE operator = 'namdong' AND fuel_type = 'solar'"
+        ))
         result["namdong_plant_count"] = r.fetchone().cnt
 
         r = await db.execute(text("""
-            SELECT SUM(generation) / 1000.0 AS total_mw, MAX(datetime) AS latest_ts
-            FROM namdong_generation
-            WHERE datetime = (SELECT MAX(datetime) FROM namdong_generation)
+            SELECT SUM(gen_kwh) / 1000.0 AS total_mw, MAX(timestamp) AS latest_ts
+            FROM v_generation_hourly
+            WHERE operator = 'namdong' AND fuel_type = 'solar'
+              AND timestamp = (SELECT MAX(timestamp) FROM v_generation_hourly
+                               WHERE operator = 'namdong' AND fuel_type = 'solar')
         """))
         row = r.fetchone()
         if row and row.total_mw is not None:

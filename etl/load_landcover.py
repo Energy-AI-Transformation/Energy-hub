@@ -23,7 +23,7 @@ DB_HOST     = os.getenv("DB_HOST", "localhost")
 DB_PORT     = int(os.getenv("DB_PORT", "5437"))
 DB_NAME     = os.getenv("DB_NAME", "energy_hub")
 DB_USER     = os.getenv("DB_USER", "energy_user")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "energy_hub_secure_2026")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 
 BATCH_SIZE = 500   # 대용량 geometry → 작은 배치
 DATA_DIR   = Path("src/data/landcover")

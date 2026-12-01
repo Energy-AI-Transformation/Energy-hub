@@ -6,7 +6,7 @@ Energy Hub ETL 통합 오케스트레이터.
 
 실행:
     DB_HOST=localhost DB_PORT=5437 DB_NAME=energy_hub \
-    DB_USER=energy_user DB_PASSWORD=energy_hub_secure_2026 \
+    DB_USER=energy_user DB_PASSWORD=<.env 참조> \
     uv run python etl/load_all.py
 """
 import logging
@@ -38,7 +38,7 @@ DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = int(os.getenv("DB_PORT", "5437"))
 DB_NAME = os.getenv("DB_NAME", "energy_hub")
 DB_USER = os.getenv("DB_USER", "energy_user")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "energy_hub_secure_2026")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 
 
 def get_connection():

@@ -20,19 +20,14 @@ router = APIRouter()
 async def _search_generation_plants(
     q: str, pattern: str, db: AsyncSession,
 ) -> list[dict[str, Any]]:
-    """nambu_plants + namdong_plants에서 검색 (81건이라 전수 ILIKE)."""
+    """신규 코어 plants(태양광)에서 검색 (구 nambu_plants/namdong_plants 대체, 소수 건 전수 ILIKE)."""
     stmt = text("""
-        SELECT plant_name, address, capacity, latitude, longitude, 'nambu' AS source,
+        SELECT plant_name, address, capacity_mw AS capacity,
+               lat AS latitude, lon AS longitude, operator AS source,
                COALESCE(similarity(plant_name, :q), 0) AS score
-        FROM nambu_plants
-        WHERE latitude IS NOT NULL
-          AND (plant_name ILIKE :pattern OR address ILIKE :pattern)
-        UNION ALL
-        SELECT plant_name, NULL AS address, NULL AS capacity, latitude, longitude, 'namdong' AS source,
-               COALESCE(similarity(plant_name, :q), 0) AS score
-        FROM namdong_plants
-        WHERE latitude IS NOT NULL
-          AND plant_name ILIKE :pattern
+        FROM plants
+        WHERE fuel_type = 'solar' AND lat IS NOT NULL
+          AND (plant_name ILIKE :pattern OR COALESCE(address, '') ILIKE :pattern)
         ORDER BY score DESC
     """)
     result = await db.execute(stmt, {"q": q, "pattern": pattern})
@@ -50,6 +45,50 @@ async def _search_generation_plants(
             "score": round(float(r.score), 3),
             "result_type": "generation",
             "gen_source": r.source,
+        }
+        for r in rows
+    ]
+
+
+async def _search_ev_chargers(
+    q: str, pattern: str, db: AsyncSession,
+) -> list[dict[str, Any]]:
+    """ev_charger_latest에서 검색 (충전소명, 주소 ILIKE)."""
+    stmt = text("""
+        SELECT DISTINCT ON (statid)
+            statid, chgerid, statnm, addr, businm, stat, output, lat, lng,
+            GREATEST(
+                COALESCE(similarity(statnm, :q), 0),
+                COALESCE(similarity(addr, :q), 0)
+            ) AS score
+        FROM ev_charger_latest
+        WHERE lat IS NOT NULL AND lat != 0
+          AND (statnm ILIKE :pattern OR addr ILIKE :pattern OR businm ILIKE :pattern)
+        ORDER BY statid, score DESC
+        LIMIT 30
+    """)
+    result = await db.execute(stmt, {"q": q, "pattern": pattern})
+    rows = result.fetchall()
+
+    STAT_LABELS = {
+        "1": "통신이상", "2": "충전대기", "3": "충전중",
+        "4": "운영중지", "5": "점검중", "9": "상태미확인",
+    }
+
+    return [
+        {
+            "id": 0,
+            "name": r.statnm,
+            "addr_road": r.addr,
+            "status": STAT_LABELS.get(str(r.stat), "상태미확인"),
+            "capacity_kw": float(r.output) if r.output else None,
+            "install_year": None,
+            "lat": float(r.lat),
+            "lng": float(r.lng),
+            "score": round(float(r.score), 3),
+            "result_type": "ev_charger",
+            "ev_stat_id": r.statid,
+            "ev_chger_id": r.chgerid,
         }
         for r in rows
     ]
@@ -75,9 +114,20 @@ async def search_facilities(
     gen_results: list[dict[str, Any]] = []
     if offset == 0:
         try:
-            gen_results = await _search_generation_plants(q, pattern, db)
+            # SAVEPOINT로 격리 — FDW 실패가 바깥 트랜잭션을 abort시키지 않도록
+            async with db.begin_nested():
+                gen_results = await _search_generation_plants(q, pattern, db)
         except Exception as e:
             logger.warning(f"발전 플랜트 검색 실패 (FDW): {e}")
+
+    # ── EV 충전소 검색 ──
+    ev_results: list[dict[str, Any]] = []
+    if offset == 0:
+        try:
+            async with db.begin_nested():
+                ev_results = await _search_ev_chargers(q, pattern, db)
+        except Exception as e:
+            logger.warning(f"EV 충전소 검색 실패: {e}")
 
     # ── PV facility 검색 ──
     conditions = ["has_coord = true"]
@@ -140,13 +190,13 @@ async def search_facilities(
         for r in rows
     ]
 
-    # Merge: generation plants first (on page 1), then pv
-    merged = gen_results + pv_results if offset == 0 else pv_results
+    # Merge: generation plants + ev chargers first (on page 1), then pv
+    merged = gen_results + ev_results + pv_results if offset == 0 else pv_results
     merged.sort(key=lambda x: x["score"], reverse=True)
 
     return {
         "query": q,
-        "total": pv_total + len(gen_results),
+        "total": pv_total + len(gen_results) + len(ev_results),
         "limit": limit,
         "offset": offset,
         "results": merged,

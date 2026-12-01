@@ -131,6 +131,38 @@ CREATE TABLE IF NOT EXISTS rps_utilization (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_rps_gugun_date ON rps_utilization(gugun_code, collected_at);
 
 -- ══════════════════════════════════════════════════════════════
+-- 5-1. recloud_license_status — RE:Cloud 전기사업허가 현황 (시군구 이력)
+-- ══════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS recloud_license_status (
+    id              SERIAL PRIMARY KEY,
+    collected_at    DATE NOT NULL,
+    sido_code       VARCHAR(5) NOT NULL,
+    sido_name       VARCHAR(20) NOT NULL,
+    query_code      VARCHAR(10) NOT NULL,
+    query_name      VARCHAR(50),
+    query_type      VARCHAR(20),
+    source_code     VARCHAR(10) NOT NULL,
+    source_name     VARCHAR(50),
+    area2_term      VARCHAR(50),
+    engy_1_tot      INTEGER,
+    engy_2_tot      INTEGER,
+    permit_cnt_1    INTEGER,
+    report_cnt_1    INTEGER,
+    permit_cnt_2    INTEGER,
+    report_cnt_2    INTEGER,
+    permit_cnt_3    INTEGER,
+    report_cnt_3    INTEGER,
+    permit_cnt_4    INTEGER,
+    report_cnt_4    INTEGER,
+    created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_recloud_license_source_date
+    ON recloud_license_status(source_code, collected_at);
+CREATE INDEX IF NOT EXISTS idx_recloud_license_query_date
+    ON recloud_license_status(query_code, collected_at);
+
+-- ══════════════════════════════════════════════════════════════
 -- 6. admin_boundary — 시군구 행정경계 (250개)
 -- ══════════════════════════════════════════════════════════════
 CREATE TABLE IF NOT EXISTS admin_boundary (

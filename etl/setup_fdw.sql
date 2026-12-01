@@ -57,6 +57,21 @@ BEGIN
     END IF;
 END $$;
 
+-- 제주 수급 5분(jeju_supply_demand): 옛 로컬 테이블(jeju_supply_demand_local_bak로 백업)에서
+-- demand-postgres FDW로 전환 — Energy-Data-pipeline의 jeju-supply-demand-db-sync(10분)가 적재.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'jeju_supply_demand' AND table_type = 'FOREIGN') THEN
+        IMPORT FOREIGN SCHEMA public
+            LIMIT TO (jeju_supply_demand)
+            FROM SERVER demand_server
+            INTO public;
+        RAISE NOTICE '제주 수급 외래 테이블 매핑 완료';
+    ELSE
+        RAISE NOTICE '제주 수급 외래 테이블 이미 존재';
+    END IF;
+END $$;
+
 -- ══════════════════════════════════════════════════════════════
 -- 2. pv-data-postgres (sdc) 연결
 -- ══════════════════════════════════════════════════════════════
@@ -95,19 +110,40 @@ BEGIN
     END IF;
 END $$;
 
+-- pv 신규 코어로 전환(pv 스키마 리팩터 P5): plants(마스터) + v_generation_hourly(시계열 노출 뷰).
+-- 구 테이블(nambu_generation/namdong_generation/*_plants/wind_*) 직접 import 폐지.
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'nambu_generation' AND table_type = 'FOREIGN') THEN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'v_generation_hourly' AND table_type = 'FOREIGN') THEN
         IMPORT FOREIGN SCHEMA public
-            LIMIT TO (
-                nambu_generation, nambu_plants,
-                namdong_generation, namdong_plants,
-                wind_hangyoung, wind_namdong, wind_seobu
-            )
+            LIMIT TO (plants, v_generation_hourly)
             FROM SERVER pv_data_server
             INTO public;
-        RAISE NOTICE 'pv_data 외래 테이블 7개 매핑 완료';
+        RAISE NOTICE 'pv 코어 외래 테이블(plants, v_generation_hourly) 매핑 완료';
     ELSE
-        RAISE NOTICE 'pv_data 외래 테이블 이미 존재';
+        RAISE NOTICE 'pv 코어 외래 테이블 이미 존재';
+    END IF;
+END $$;
+
+-- 구 외래 테이블 정리(신규 코어로 전환됨). 매핑만 제거(원격 데이터는 무관).
+DROP FOREIGN TABLE IF EXISTS nambu_generation;
+DROP FOREIGN TABLE IF EXISTS nambu_plants;
+DROP FOREIGN TABLE IF EXISTS namdong_generation;
+DROP FOREIGN TABLE IF EXISTS namdong_plants;
+DROP FOREIGN TABLE IF EXISTS wind_hangyoung;
+DROP FOREIGN TABLE IF EXISTS wind_namdong;
+DROP FOREIGN TABLE IF EXISTS wind_seobu;
+
+-- ── SMP 외래 테이블 (제주 디지털 트윈용, pv_data_server) ──
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'smp_hourly' AND table_type = 'FOREIGN') THEN
+        IMPORT FOREIGN SCHEMA public
+            LIMIT TO (smp_hourly, smp_realtime_jeju, smp_weighted_avg)
+            FROM SERVER pv_data_server
+            INTO public;
+        RAISE NOTICE 'SMP 외래 테이블 3개 매핑 완료';
+    ELSE
+        RAISE NOTICE 'SMP 외래 테이블 이미 존재';
     END IF;
 END $$;

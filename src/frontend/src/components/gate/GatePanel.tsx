@@ -54,10 +54,10 @@ export function GatePanel(props: GatePanelProps) {
       {/* 약한 배경(예: Live Map 미리보기) — 좌측은 텍스트 가독성 위해 진하게, 우측은 지도 노출 */}
       {backdrop && (
         <div className="absolute inset-0 z-0 pointer-events-none">
-          <div className="absolute inset-0 opacity-[0.32] grayscale-[0.2] transition-opacity duration-500 group-hover:opacity-50">
+          <div className="absolute inset-0 opacity-100 transition-opacity duration-500">
             {backdrop}
           </div>
-          <div className="absolute inset-0 bg-gradient-to-r from-hb-surface/90 via-hb-surface/40 to-hb-surface/10" />
+          <div className="absolute inset-0 bg-gradient-to-r from-hb-surface/60 via-transparent to-transparent" />
         </div>
       )}
 
