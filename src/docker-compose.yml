@@ -48,11 +48,8 @@ services:
       DEMAND_DB_USER: ${DEMAND_DB_USER:-demand}
       DEMAND_DB_PASSWORD: ${DEMAND_DB_PASSWORD:-demand}
     volumes:
-      - ../source_code/src/data/processed:/data/processed:ro
-      - ../source_code/src/data/openinframap/by_sido:/data/openinframap/by_sido:ro
-      - ../source_code/src/data/boundaries:/data/boundaries:ro
-      - ../source_code/src/data/recloud:/data/recloud:ro
-      - ../source_code/src/data/landcover:/data/landcover:ro
+      # load_all.py 가 읽는 원본 루트 (processed / openinframap/by_sido / recloud / boundaries)
+      - ${ETL_DATA_DIR:-../source_code/src/data}:/data:ro
     restart: "no"
     networks:
       - energy-hub-net
@@ -104,13 +101,11 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: ${DATABASE_URL}
-      BOUNDARIES_PATH: ${BOUNDARIES_PATH}
       REDIS_URL: redis://redis:6379/0
       WEATHER_NAS_PATH: /nas-weather-data
     ports:
       - "8000:8000"
     volumes:
-      - ../source_code/src/data/boundaries:/data/boundaries:ro
       # 기상청 단기예보 NAS (read-only) — 데이터센터 /api/v1/data/weather/*
       - ${WEATHER_NAS_HOST_PATH:-/mnt/nvme/weather-data-download-center/nas-weather-data}:/nas-weather-data:ro
     networks:
