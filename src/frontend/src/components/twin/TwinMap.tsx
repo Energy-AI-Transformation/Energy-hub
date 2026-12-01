@@ -155,33 +155,6 @@ export function TwinMap() {
       const strokeBg = theme === "dark" ? "#0b0b0e" : "#ffffff";
       const haloBg = theme === "dark" ? "#0b0b0e" : "#ffffff";
 
-      // ── Terrain (필수) ──
-      safe("terrain-source", () => {
-        map.addSource("terrain-dem", {
-          type: "raster-dem",
-          tiles: [`${window.location.origin}/tiles/terrain/{z}/{x}/{y}.png`],
-          tileSize: 256,
-          maxzoom: 12,
-        });
-      });
-      safe("terrain-set", () => {
-        map.setTerrain({ source: "terrain-dem", exaggeration: 2.0 });
-      });
-      safe("hillshade", () => {
-        map.addLayer({
-          id: "hillshade-layer",
-          type: "hillshade",
-          source: "terrain-dem",
-          paint: {
-            "hillshade-exaggeration": 0.6,
-            "hillshade-shadow-color": "#000000",
-            "hillshade-highlight-color": "#ffffff",
-            "hillshade-illumination-direction": 315,
-            "hillshade-illumination-anchor": "viewport",
-          },
-        });
-      });
-
       // ── Sky (3D 효과 강조) ──
       safe("sky", () => {
         map.setSky({
