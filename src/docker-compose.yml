@@ -49,7 +49,7 @@ services:
       DEMAND_DB_PORT: ${DEMAND_DB_PORT:-5432}
       DEMAND_DB_NAME: ${DEMAND_DB_NAME:-demand}
       DEMAND_DB_USER: ${DEMAND_DB_USER:-demand}
-      DEMAND_DB_PASSWORD: ${DEMAND_DB_PASSWORD:-demand}
+      DEMAND_DB_PASSWORD: ${DEMAND_DB_PASSWORD:?DEMAND_DB_PASSWORD must be set in .env}
     volumes:
       # load_all.py 가 읽는 원본 루트 (processed / openinframap/by_sido / recloud / boundaries)
       - ${ETL_DATA_DIR:-../source_code/src/data}:/data:ro

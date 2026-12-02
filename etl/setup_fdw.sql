@@ -1,8 +1,12 @@
 -- Energy Hub FDW 설정
 -- demand-postgres (sdb:5433) + pv-data-postgres (sdc:5436) 외래 테이블 매핑
 --
--- 실행: docker exec energy-hub-db psql -U energy_user -d energy_hub -f /sql/setup_fdw.sql
--- 주의: FDW 비밀번호는 환경변수로 대체 불가 — SQL에 직접 기재
+-- 실행: docker exec -i energy-hub-db psql -U energy_user -d energy_hub \
+--         -v demand_pw="$DEMAND_DB_PASSWORD" -v pv_pw="$PV_DATA_DB_PASSWORD" < etl/setup_fdw.sql
+-- 비밀번호는 .env 값을 psql 변수로 주입한다. 이 파일에 평문을 적지 않는다.
+\if :{?demand_pw} \else \echo 'demand_pw 변수 필요 (-v demand_pw=...)' \quit \endif
+\if :{?pv_pw} \else \echo 'pv_pw 변수 필요 (-v pv_pw=...)' \quit \endif
+SELECT set_config('fdw.demand_pw', :'demand_pw', false), set_config('fdw.pv_pw', :'pv_pw', false) \gset
 
 -- ══════════════════════════════════════════════════════════════
 -- 1. demand-postgres (sdb) 연결
@@ -34,8 +38,8 @@ BEGIN
         WHERE srvname = 'demand_server' AND usename = current_user
     ) THEN
         EXECUTE format(
-            'CREATE USER MAPPING FOR %I SERVER demand_server OPTIONS (user ''demand'', password ''demand'')',
-            current_user
+            'CREATE USER MAPPING FOR %I SERVER demand_server OPTIONS (user ''demand'', password %L)',
+            current_user, current_setting('fdw.demand_pw')
         );
         RAISE NOTICE 'demand_server 사용자 매핑 완료';
     ELSE
@@ -101,8 +105,8 @@ BEGIN
         WHERE srvname = 'pv_data_server' AND usename = current_user
     ) THEN
         EXECUTE format(
-            'CREATE USER MAPPING FOR %I SERVER pv_data_server OPTIONS (user ''pv'', password ''pv'')',
-            current_user
+            'CREATE USER MAPPING FOR %I SERVER pv_data_server OPTIONS (user ''pv'', password %L)',
+            current_user, current_setting('fdw.pv_pw')
         );
         RAISE NOTICE 'pv_data_server 사용자 매핑 완료';
     ELSE
