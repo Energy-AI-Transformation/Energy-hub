@@ -107,7 +107,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       WEATHER_NAS_PATH: /nas-weather-data
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"   # 외부는 nginx(8088) 경유만
     volumes:
       # 기상청 단기예보 NAS (read-only) — 데이터센터 /api/v1/data/weather/*
       - ${WEATHER_NAS_HOST_PATH:-/mnt/nvme/weather-data-download-center/nas-weather-data}:/nas-weather-data:ro
